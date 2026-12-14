@@ -1,0 +1,73 @@
+# Composición del Mentor: API e interfaz como dos servicios.
+#
+# Cómo se levanta
+# ---------------
+#   1. copia .env.example a .env y completa las claves del proveedor
+#   2. docker compose up -d --build --wait
+#   3. abre http://localhost:8080
+#
+# Por qué dos servicios y no uno
+# ------------------------------
+# La API tiene las claves y el índice; la interfaz no necesita ninguna de las dos
+# cosas. Si vivieran en un proceso, la pantalla tendría acceso a las credenciales
+# sin necesitarlo. Además, el Gate 3 pide al menos dos servicios con una dependencia
+# declarada entre ellos.
+#
+# Los secretos
+# ------------
+# No están escritos acá: se interpolan desde el archivo .env del equipo al
+# arrancar (`${VAR}`), y esa configuración queda en el contenedor, no en la imagen.
+# El sufijo `:-` deja que `compose config` funcione aunque todavía no exista .env.
+#
+# `depends_on` con condición
+# --------------------------
+# La interfaz no arranca hasta que la API esté `healthy` de verdad (su HEALTHCHECK
+# consulta /salud). Es un simple "up" sin condición: la interfaz podría intentar
+# hablar con una API que todavía no contesta, y el usuario vería un error que no es.
+
+name: mentor-sin-respuesta
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: mentor-sin-respuesta-api:1.0.0
+    container_name: mentor_api
+    ports:
+      - "8000:8000"
+    environment:
+      # Las cuatro variables que el código lee de verdad. La base URL de cada
+      # proveedor y el modelo de embeddings están fijos en el código (este último,
+      # `models/gemini-embedding-001`): traerlos del .env solo invitaría a
+      # configurar un modelo que el indexador no usa.
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      CORPUS_DIR: /app/corpus/curso-excel
+      XDG_CACHE_HOME: /app/.cache
+    volumes:
+      # Índice persistido entre reinicios: si no se monta, cada arranque vuelve a
+      # embeber el corpus y se paga dos veces lo mismo.
+      - mentor_vectorstore:/app/vectorstore
+    restart: unless-stopped
+
+  interfaz:
+    build:
+      context: ./interfaz
+      dockerfile: Dockerfile
+    image: mentor-sin-respuesta-interfaz:1.0.0
+    container_name: mentor_interfaz
+    ports:
+      - "8080:8080"
+    environment:
+      # Nombre interno del servicio en la red de Compose: dentro del contenedor,
+      # "localhost" es la interfaz misma.
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mentor_vectorstore:

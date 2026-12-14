@@ -1,0 +1,8 @@
+# Lo que no debe entrar a la imagen de la interfaz.
+# Este segundo servicio solo necesita app.py y requirements.txt: nada más se copia.
+.env
+.git
+.venv
+__pycache__
+*.pyc
+*.md

@@ -41,10 +41,11 @@ COPY src/ src/
 COPY corpus/ corpus/
 COPY prompts_mentor.py indexar_corpus.py recuperacion.py logging_rag.py registro_prompts.py ./
 
-# Chroma escribe un cache incluso en modo efímero (decisión D-04). En el contenedor
-# esa carpeta no existe y el error que lanza habla de la base de datos, no del
-# permiso: se crea y se deja escribible antes de arrancar.
-RUN mkdir -p /app/.cache && chmod -R 777 /app/.cache
+# Chroma escribe el índice en /app/vectorstore y su cache en /app/.cache. El
+# volumen nombrado se crea vacío y hereda el dueño de esta carpeta; si no existe
+# acá, Docker lo crea como root y el proceso (uid 10001) no puede abrir la base:
+# `error returned from database: (code: 14) unable to open database file`.
+RUN mkdir -p /app/.cache /app/vectorstore && chmod -R 777 /app/.cache
 
 # 3) Usuario sin privilegios.
 RUN useradd --create-home --uid 10001 mentor && chown -R mentor:mentor /app

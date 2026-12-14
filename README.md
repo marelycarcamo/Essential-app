@@ -5,8 +5,7 @@ responde solo con el material del curso, guía en vez de resolver, y corrige los
 ejercicios con una rúbrica explícita **sin poner notas**.
 
 Proyecto del **Gate 3** de la Especialización en Desarrollo con IA Generativa
-(Skillnest Pro). Este repositorio continúa la historia del proyecto: trae la base
-del Gate 2 y le agrega la aplicación.
+(Skillnest Pro). Repositorio: `https://github.com/marelycarcamo/Essential-app`.
 
 ## La idea, en dos etapas
 
@@ -44,42 +43,163 @@ cada consulta sin guardar datos personales.
 - **No autentica usuarios**: es una demostración local, no un despliegue
   productivo.
 
+## Arquitectura
+
+Dos contenedores, cada uno con su Dockerfile:
+
+| Servicio | Puerto | Qué es |
+|---|---|---|
+| `api` | **8000** | FastAPI en tres capas (`servicio/`), que recupera, cita, evalúa y registra la traza |
+| `interfaz` | **8080** | Streamlit (`interfaz/app.py`), que habla con la API por `http://api:8000` |
+
+La interfaz **no tiene claves ni abre el índice**. Está declarada en
+`compose.yaml` con `depends_on` y `condition: service_healthy`: no arranca hasta
+que la API contestó su chequeo de salud.
+
+Ver [`docs/arquitectura.md`](docs/arquitectura.md) para el detalle de los flujos y
+[`docs/diagrama_arquitectura.png`](docs/diagrama_arquitectura.png) para el diagrama.
+
+## Requisitos
+
+- **Docker** con Compose v2 (`docker compose version`) y el motor encendido
+  (Docker Desktop abierto en Windows).
+- Puertos **8000** y **8080** libres.
+- Un archivo `.env` con las claves del proveedor (ver la sección siguiente).
+- Nada más: no hace falta Python ni entorno virtual para levantar la solución. El
+  código de la imagen se instala solo.
+
+Para el desarrollo sin contenedores se necesita Python 3.12 y el entorno virtual del
+proyecto:
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate
+pip install -r requirements.txt -r requirements-dev.txt
+```
+
+## Configuración
+
+Copia la plantilla y completa los valores:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Para qué sirve | Valor por defecto |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | clave del modelo que redacta las respuestas | — (obligatoria) |
+| `DEEPSEEK_MODEL` | nombre del modelo de chat | `deepseek-flash` |
+| `GEMINI_API_KEY` | clave de los embeddings (DeepSeek no ofrece ese endpoint) | — (obligatoria) |
+| `CORPUS_DIR` | carpeta del material que se indexa | `corpus/curso-excel` |
+
+El modelo de embeddings está fijo en el código (`models/gemini-embedding-001`): no
+es una variable, y así nadie puede apuntarlo por error a un modelo de chat.
+
+El `.env` real **no se versiona ni se copia a la imagen**: está en `.gitignore` y
+en `.dockerignore`. `compose.yaml` lee las variables desde tu entorno al arrancar:
+quedan en el contenedor, no en la imagen. Las claves no están escritas en ningún
+archivo del repositorio.
+
+## Cómo arrancar
+
+```bash
+docker compose up -d --build --wait
+```
+
+Eso construye las dos imágenes y espera hasta que ambos servicios estén sanos
+(`--wait`). Después:
+
+- API y documentación: http://localhost:8000/docs
+- Interfaz: http://localhost:8080
+
+Si prefieres ver los registros de ambos servicios: `docker compose logs -f`.
+
+## Cómo comprobar que funciona
+
+**A mano** — `/salud` debe responder con `"estado": "ok"`:
+
+```bash
+curl http://localhost:8000/salud
+```
+
+Y la interfaz debe mostrar "Mentor del curso de Excel" al abrir
+http://localhost:8080. En la pestaña "Revisar mi entrega" se puede subir una de las
+diez entregas de práctica y ver el veredicto por criterio.
+
+**Con los verificadores** (desde la raíz del repositorio):
+
+```bash
+python verificar_stack.py          # 7/7: levanta, comprueba y apaga la composición
+python buscar_secretos.py          # 5/5: que no haya secretos en repo ni imagen
+python verificar_entrega.py        # la forma de la entrega completa
+```
+
+`verificar_stack.py` corre los quince casos de `casos.py` contra la API publicada,
+comprueba que la interfaz alcance la API por la red interna y apaga la composición
+al terminar.
+
+## Cómo detener
+
+```bash
+docker compose down
+```
+
+Eso elimina los contenedores y la red. El índice vectorial queda en el volumen
+`mentor_vectorstore`: si lo quieres borrar también:
+
+```bash
+docker compose down -v
+```
+
+## Problemas frecuentes
+
+| Síntoma | Causa probable | Qué hacer |
+|---|---|---|
+| `failed to connect to the docker API` | Docker Desktop está cerrado | ábrelo y espera a que el motor arranque |
+| `Bind for 0.0.0.0:8000 failed` | el puerto ya está ocupado | detén el servicio local con uvicorn o cambia el puerto publicado en `compose.yaml` |
+| `unable to open database file` | el temporal o el cache de Chroma no son escribibles | el Dockerfile crea `/app/.cache`; en local, define `XDG_CACHE_HOME` a una carpeta escribible |
+| La API responde 503 `proveedor_no_disponible` | el proveedor no contestó | revisa tu clave y vuelve a intentar |
+| La interfaz no arranca y `api` no está sana | la API falló al construir el índice | `docker compose logs api` |
+| `interfaz` sigue `waiting` | la API no llegó a healthy | `docker compose ps` y mira `docker compose logs api` |
+| `unhealthy` en la interfaz | `/_stcore/health` no responde | `docker compose logs interfaz` |
+
 ## Estado del repositorio
 
 | Bloque | Qué entrega | Estado |
 |---|---|---|
-| 33 | Ficha de diseño funcional: problema, requerimientos, alcance y arquitectura | ✅ [`docs/ficha_diseno_funcional.md`](docs/ficha_diseno_funcional.md) |
-| 33 | Diagrama de arquitectura | ✅ [`docs/diagrama_arquitectura.png`](docs/diagrama_arquitectura.png) |
-| 34 | Criterios de aceptación, plan por hitos y revisión del alcance | ✅ [`docs/revision_alcance.md`](docs/revision_alcance.md) |
-| 35 en adelante | Servicio con endpoints tipados, contenedor y pruebas de integración | Pendiente |
+| 33 | Ficha de diseño funcional y diagrama | ✅ |
+| 34 | Criterios de aceptación, plan por hitos y revisión | ✅ |
+| 35 | Servicio FastAPI en tres capas | ✅ `verificar_servicio.py`: 7 de 7 |
+| 36 | Tabla de casos, cliente externo y registro | ✅ 15 de 15 dentro y fuera |
+| 37 | Imagen Docker del servicio | ✅ Dockerfile 7 de 7 |
+| 38 | Secretos y composición de servicios | ✅ este README, `compose.yaml`, interfaz |
+| 39 en adelante | Pruebas parciales, E2E, matriz de pruebas, documentación | Pendiente |
 
-Los verificadores de la ficha se pueden correr desde la raíz del repositorio:
+Los verificadores de la ficha y de la composición se pueden correr desde la raíz:
 
 ```bash
-python resumen_ficha.py              # los números de la ficha
-python verificar_ficha_completa.py   # las cinco secciones y la revisión
+python resumen_ficha.py
+python verificar_ficha_completa.py
+python verificar_dockerfile.py
+python verificar_servicio.py
+python verificar_stack.py
+python buscar_secretos.py
+python verificar_entrega.py
 ```
-
-**En la raíz también está la base de las entregas anteriores** —el pipeline del
-Gate 2: índice vectorial, recuperación con citas, traza, costos y supervisión
-humana— con sus pruebas. La aplicación se apoya en esos módulos; el resto de los
-archivos de los bloques 12 a 32 se conserva como evidencia de esa entrega.
 
 ## Gobernanza desde el primer commit
 
 - **Las entregas de alumnos nunca entran al repositorio ni al índice.** La regla
-  vive en el `.gitignore`, no en un documento que hay que recordar.
-- **La IA no califica**: entrega evidencia y retroalimentación.
+  vive en el `.gitignore` y en el `.dockerignore`, no en un documento que hay que
+  recordar.
+- **La IA no califica**: entrega evidencia y retroalimentación; la nota la pone la
+  relatora.
 - **Los registros no guardan la pregunta ni el documento**, solo su longitud, una
   huella y la fuente.
 
 ## La entrega anterior
 
 El README del Gate 2 se conserva intacto en
-[`docs/README-gate2.md`](docs/README-gate2.md), junto con su evidencia
-(`registro_ensayo_gate2.md`, `resultados_metricas.json`, `revision_manual.json`).
-Esa entrega se aprobó con **7,0 de 7,0** el 7 de diciembre de 2026.
-
-Las razones de cada decisión de este proyecto están en
-[`docs/ficha_diseno_funcional.md`](docs/ficha_diseno_funcional.md) y, con su
-historial, en los commits.
+[`docs/README-gate2.md`](docs/README-gate2.md), junto con su evidencia en
+[`docs/registro_ensayo_gate2.md`](docs/registro_ensayo_gate2.md). Esa entrega se
+aprobó con **7,0 de 7,0** el 7 de diciembre de 2026.

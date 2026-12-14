@@ -1,0 +1,8 @@
+# Dependencias de la interfaz: solo lo que la pantalla necesita para su imagen.
+#
+# No hereda requirements.txt del proyecto: la interfaz no usa LangChain, Chroma ni
+# el cliente de ningún proveedor. La pantalla habla con la API por HTTP.
+# Versiones probadas en este entorno; van con pin para que la imagen sea reproducible.
+
+streamlit==1.66.1
+requests==2.34.2
