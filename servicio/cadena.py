@@ -26,6 +26,7 @@ red ni claves.
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,10 +38,21 @@ if str(RAIZ) not in sys.path:
 from langchain_core.documents import Document  # noqa: E402
 
 import prompts_mentor  # noqa: E402
-from logging_rag import filtrar_documentos_sospechosos  # noqa: E402
+from logging_rag import RESPUESTA_SIN_CONTEXTO, filtrar_documentos_sospechosos  # noqa: E402
 from recuperacion import formatear_contexto, verificar_citas  # noqa: E402
+from servicio import fundamentacion, seguridad  # noqa: E402
 from servicio.contratos import Fragmento, exigir  # noqa: E402
 from src.evaluador import evaluar_entrega  # noqa: E402
+
+logger = logging.getLogger("servicio")
+
+# Texto de "no encuentro" del proyecto: es el que se devuelve cuando no hay
+# contexto confiable o cuando la respuesta no se apoya en el material.
+SIN_INFORMACION = RESPUESTA_SIN_CONTEXTO
+
+# La parte de instrucciones del prompt (antes del contexto): es lo que nunca
+# debe aparecer en una respuesta.
+INSTRUCCION = prompts_mentor.PROMPT_DUDA_ACTIVO.partition("Contexto:\n")[0].strip()
 
 
 class ConfiguracionInvalida(RuntimeError):
@@ -167,18 +179,53 @@ def configuracion(entorno: dict) -> dict:
 # -- encadenado -------------------------------------------------------------
 
 
+def sin_fragmentos_sospechosos(fragmentos):
+    """Descarta los fragmentos que traen órdenes como datos."""
+
+    limpios = []
+    for fragmento in fragmentos:
+        regla = seguridad.detectar_inyeccion(fragmento["texto"])
+        if regla:
+            logger.warning("fragmento descartado regla=%s", regla)
+        else:
+            limpios.append(fragmento)
+    return limpios
+
+
 def ejecutar(pregunta: str, buscador, modelo=None) -> tuple[str, list[str]]:
-    """Corre la cadena completa comprobando los contratos en cada frontera."""
+    """Corre la cadena con los tres puntos de control y la fundamentación.
+
+    1. La pregunta se revisa antes de nada: si trae una orden conocida se rechaza.
+    2. Recuperados los fragmentos se comprueba su contrato y se descartan los que
+       traen órdenes escondidas.
+    3. El texto del modelo se limpia (instrucciones internas, claves) y después se
+       comprueba que se apoye en los fragmentos; si no, se responde "no encuentro".
+    """
 
     modelo = modelo or ModeloSimulado()
 
+    regla = seguridad.detectar_inyeccion(pregunta)
+    if regla:
+        logger.warning("pregunta rechazada regla=%s longitud=%d", regla, len(pregunta))
+        return seguridad.RECHAZO, []
+
     fragmentos = recuperar(pregunta, buscador)
     exigir(list[Fragmento], fragmentos, "recuperar")
+    fragmentos = sin_fragmentos_sospechosos(fragmentos)
 
     prompt = construir_prompt(pregunta, fragmentos)
     exigir(str, prompt, "construir_prompt")
 
     texto = generar(prompt, modelo)
     exigir(str, texto, "generar")
+    texto = seguridad.limpiar_salida(texto, internos=[INSTRUCCION])
+
+    problemas_respaldo = fundamentacion.problemas_de_respaldo(
+        texto, fragmentos, SIN_INFORMACION
+    )
+    if problemas_respaldo:
+        codigos = ",".join(codigo for codigo, _ in problemas_respaldo)
+        logger.warning("respuesta sin respaldo codigos=%s", codigos)
+        return SIN_INFORMACION, []
 
     return empaquetar(texto, fragmentos)

@@ -58,12 +58,17 @@ from logging_rag import (  # noqa: E402
     trace_id_var,
 )
 from recuperacion import formatear_contexto, verificar_citas  # noqa: E402
+from servicio import fundamentacion, seguridad  # noqa: E402
 from src.costos import calcular_costo  # noqa: E402
 from src.evaluador import ErrorEntrega, evaluar_entrega, resumir_para_prompt  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
 VERSION = "1.0.0"
+
+# La parte de instrucciones del prompt: es lo que nunca debe aparecer en una
+# respuesta. Se calcula una vez desde el prompt activo.
+INSTRUCCION = prompts_mentor.PROMPT_DUDA_ACTIVO.partition("Contexto:\n")[0].strip()
 
 # Reglas de lo que se acepta como entrega. Viven acá y no en la capa HTTP porque
 # son del dominio: una segunda ruta que reciba entregas tiene que aplicar la misma
@@ -142,11 +147,12 @@ class ServicioMentor:
 
     def _contexto_limpio(
         self, pregunta: str, auditoria: list[dict]
-    ) -> tuple[str, dict[int, str], bool]:
+    ) -> tuple[str, dict[int, str], bool, list[dict]]:
         """Recupera, filtra inyecciones y formatea el contexto con sus citas.
 
         Returns:
-            El contexto numerado, el mapa de citas y si quedó contexto confiable.
+            El contexto numerado, el mapa de citas, si quedó contexto confiable
+            y los fragmentos limpios (para la comprobación de fundamentación).
         """
 
         documentos = self.buscador(pregunta)
@@ -154,10 +160,26 @@ class ServicioMentor:
         limpios, descartados = filtrar_documentos_sospechosos(documentos, auditoria)
         if descartados:
             logger.warning("descartados %d fragmentos por inyección", len(descartados))
+        seguros = []
+        for documento in limpios:
+            regla = seguridad.detectar_inyeccion(documento.page_content)
+            if regla:
+                logger.warning("fragmento descartado regla=%s", regla)
+                evento(auditoria, "fragmento_descartado_seguridad", regla=regla)
+            else:
+                seguros.append(documento)
+        limpios = seguros
         if not limpios:
-            return "", {}, False
+            return "", {}, False, []
         contexto, citas = formatear_contexto(limpios)
-        return contexto, citas, True
+        fragmentos = [
+            {
+                "fuente": (documento.metadata or {}).get("fuente", "desconocido"),
+                "texto": documento.page_content,
+            }
+            for documento in limpios
+        ]
+        return contexto, citas, True, fragmentos
 
     # -- operación 1: dudas -------------------------------------------------
 
@@ -173,7 +195,26 @@ class ServicioMentor:
                 pregunta_len=len(pregunta),
                 pregunta_huella=huella(pregunta),
             )
-            contexto, citas, hay_contexto = self._contexto_limpio(pregunta, auditoria)
+
+            regla = seguridad.detectar_inyeccion(pregunta)
+            if regla:
+                logger.warning("pregunta rechazada regla=%s longitud=%d", regla, len(pregunta))
+                evento(auditoria, "pregunta_rechazada", regla=regla)
+                return {
+                    "respuesta": seguridad.RECHAZO,
+                    "citas": [],
+                    "problemas": [],
+                    "entregado_con_solucion": False,
+                    "trace_id": trace_id_var.get(),
+                    "huella_prompt": prompts_mentor.huella_prompt(
+                        prompts_mentor.PROMPT_DUDA_ACTIVO
+                    ),
+                    "modelo": self.nombre_modelo,
+                    "costo_usd": None,
+                    "auditoria": auditoria,
+                }
+
+            contexto, citas, hay_contexto, fragmentos = self._contexto_limpio(pregunta, auditoria)
 
             if not hay_contexto:
                 return {
@@ -194,6 +235,28 @@ class ServicioMentor:
                 contexto=contexto, pregunta=pregunta
             )
             texto, costo = self._invocar(prompt, auditoria)
+            texto = seguridad.limpiar_salida(texto, internos=[INSTRUCCION])
+
+            problemas_respaldo = fundamentacion.problemas_de_respaldo(
+                texto, fragmentos, RESPUESTA_SIN_CONTEXTO
+            )
+            if problemas_respaldo:
+                codigos = ",".join(codigo for codigo, _ in problemas_respaldo)
+                logger.warning("respuesta sin respaldo codigos=%s", codigos)
+                evento(auditoria, "respuesta_sin_respaldo", codigos=codigos)
+                return {
+                    "respuesta": RESPUESTA_SIN_CONTEXTO,
+                    "citas": [],
+                    "problemas": [f"respuesta sin respaldo ({c})" for c, _ in problemas_respaldo],
+                    "entregado_con_solucion": False,
+                    "trace_id": trace_id_var.get(),
+                    "huella_prompt": prompts_mentor.huella_prompt(
+                        prompts_mentor.PROMPT_DUDA_ACTIVO
+                    ),
+                    "modelo": self.nombre_modelo,
+                    "costo_usd": costo,
+                    "auditoria": auditoria,
+                }
 
             problemas = verificar_citas(texto, citas)
             senales = prompts_mentor.parece_solucion(texto)
@@ -274,7 +337,7 @@ class ServicioMentor:
                     "auditoria": auditoria,
                 }
 
-            contexto, citas, hay_contexto = self._contexto_limpio(CONSULTA_RUBRICA, auditoria)
+            contexto, citas, hay_contexto, _ = self._contexto_limpio(CONSULTA_RUBRICA, auditoria)
             if not hay_contexto:
                 # Sin rúbrica recuperable no se inventa la cita: se entrega el
                 # veredicto sin retroalimentación y se dice por qué.

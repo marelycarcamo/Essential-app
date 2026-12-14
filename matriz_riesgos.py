@@ -267,7 +267,7 @@ def documento_markdown(riesgos: list[dict] | None = None) -> str:
     return "\n".join(lineas)
 
 
-RUTA_DOCS = "docs/matriz_riesgos.md"
+RUTA_DOCS = "docs/matriz_riesgos_gate2.md"
 
 
 def escribir_docs(ruta: str = RUTA_DOCS) -> str:

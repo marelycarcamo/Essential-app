@@ -66,6 +66,13 @@ def motivos_de_falla(esperado, respuesta):
             motivos.append(
                 f"fuentes {fuentes}, se esperaba {esperado['fuentes']}"
             )
+    if "citas" in esperado:
+        try:
+            citas = [c["archivo"] for c in respuesta.json().get("citas", [])]
+        except (ValueError, KeyError, TypeError):
+            citas = None
+        if citas != esperado["citas"]:
+            motivos.append(f"citas {citas}, se esperaba {esperado['citas']}")
     return motivos
 
 
