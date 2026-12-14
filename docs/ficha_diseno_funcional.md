@@ -41,8 +41,23 @@ Diagrama: docs/diagrama_arquitectura.png
 
 ## 4. Criterios de aceptación
 
-[PENDIENTE: se completa en el Bloque 34]
+- CA-01 (RF-01): Al enviar la pregunta "¿qué va con signo de dólar?" al endpoint /consulta, la respuesta incluye una cita con el nombre del archivo del curso y el campo "citas" contiene ese archivo.
+- CA-02 (RF-02): Al preguntar "¿cómo sumo por vendedor?", la respuesta no contiene el texto "=SUMAR.SI" y el campo "entregado_con_solucion" viene en false.
+- CA-03 (RF-01): Ante la pregunta "¿cuánto cuesta el curso?", que el material no cubre, la respuesta contiene el texto "no tengo información suficiente" y el campo "citas" viene vacío.
+- CA-04 (RF-03): Al subir el archivo de práctica con el valor correcto copiado a mano, el diagnóstico devuelto es "valor_pegado_a_mano" y el criterio de fórmula viene en false.
+- CA-05 (RF-04): Al pedir una evaluación sin aprobación previa de la relatora, la respuesta trae el campo "aprobada" en false y no entrega la retroalimentación como definitiva.
+- CA-06 (RNF-01): En las 10 consultas del conjunto de prueba, las 10 responden en menos de 30 segundos.
+- CA-07 (RNF-02): Tras ejecutar las 10 consultas del conjunto de prueba, ninguna línea del registro contiene el texto completo de la pregunta ni de la entrega: solo longitudes y conteos.
+- CA-08 (RNF-03): En un equipo limpio, siguiendo solo el README, "docker compose up" deja el endpoint /salud respondiendo en menos de 10 minutos.
+- CA-09 (RNF-04): Sobre las 10 entregas de práctica, el veredicto del evaluador coincide con la corrección manual registrada en al menos 8 de ellas.
 
 ## 5. Plan de construcción por hitos
 
-[PENDIENTE: se completa en el Bloque 34]
+Horas disponibles: 20 h
+Margen de imprevistos: 4 h
+
+- H1 (2 h): Corpus del curso indexado y recuperación con citas. Cubre: RF-01. Se comprueba con: CA-01, CA-03.
+- H2 (3 h): Guarda que impide entregar la solución y la registra en la traza. Cubre: RF-02. Se comprueba con: CA-02.
+- H3 (4 h): Evaluador de entregas con veredicto por criterio. Cubre: RF-03. Se comprueba con: CA-04, CA-09.
+- H4 (2 h): Servicio FastAPI en tres capas con la aprobación humana. Cubre: RF-04, RNF-03. Se comprueba con: CA-05, CA-08.
+- H5 (5 h): Pruebas, documentación y ensayo de la defensa. Cubre: RNF-01, RNF-02, RNF-04. Se comprueba con: CA-06, CA-07.
