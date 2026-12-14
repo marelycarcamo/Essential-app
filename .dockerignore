@@ -1,0 +1,47 @@
+# Lo que NO viaja dentro de la imagen.
+#
+# Es un archivo distinto del .gitignore y para otro propósito: aquel evita que algo
+# entre al repositorio, este evita que algo entre a la imagen. Una imagen se
+# comparte, se sube a un registro y se guarda en copias de seguridad: todo lo que
+# contiene viaja con ella.
+#
+# Las tres primeras líneas son las que exige la regla DF-6, escritas tal cual.
+
+.env
+.git
+.venv
+
+# Entorno virtual de otra versión y cachés de Python
+venv
+env
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+pytest-of-*
+pytest-cache-files-*
+
+# Pruebas y documentación: no se necesitan para correr el servicio.
+# Ojo: NO se excluye "*.md" a secas, porque el material del curso vive en
+# corpus/curso-excel/*.md y el servicio lo necesita para responder con citas.
+tests
+docs
+README.md
+
+# Datos que no deben viajar: entregas de alumnos e índice vectorial
+entregas_demo
+vectorstore
+vectorstore_ensayo
+vectorstore_diagnostico
+*.xlsx
+*.sqlite
+*.sqlite3
+.cache
+
+# Caché de pip y archivos de la propia construcción
+pip
+Dockerfile
+Dockerfile.ui
+.dockerignore
+compose.yaml
+requirements-dev.txt

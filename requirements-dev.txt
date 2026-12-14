@@ -1,0 +1,10 @@
+# Dependencias de prueba: lo que solo sirve para verificar, no para correr.
+#
+# Empieza heredando las de ejecución, así el entorno de pruebas es el mismo que el
+# del servicio. Lo que se agrega acá NO entra a la imagen: la imagen se construye
+# solo con requirements.txt.
+
+-r requirements.txt
+
+pytest==9.1.1
+httpx2==2.13.1
