@@ -147,3 +147,13 @@ websockets==17.4
 xxhash==4.0.2
 yarl==1.25.1
 zstandard==0.25.0
+
+# --- Capa HTTP y lectura de entregas (Bloque 35) ---
+# Versiones probadas en este entorno. El material del curso cita otras
+# (fastapi 0.143.0, pydantic 2.13.3); se usan estas porque son las que conviven
+# con el RAG del Gate 2, que ya estaba en verde. Bajar pydantic rompería LangChain.
+et_xmlfile==2.0.0
+fastapi==0.143.0
+openpyxl==3.1.5
+python-multipart==0.0.33
+starlette==1.10.0
