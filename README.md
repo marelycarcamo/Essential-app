@@ -43,21 +43,15 @@ cada consulta sin guardar datos personales.
 - **No autentica usuarios**: es una demostración local, no un despliegue
   productivo.
 
-## Arquitectura
+## Estructura del repositorio
 
-Dos contenedores, cada uno con su Dockerfile:
-
-| Servicio | Puerto | Qué es |
-|---|---|---|
-| `api` | **8000** | FastAPI en tres capas (`servicio/`), que recupera, cita, evalúa y registra la traza |
-| `interfaz` | **8080** | Streamlit (`interfaz/app.py`), que habla con la API por `http://api:8000` |
-
-La interfaz **no tiene claves ni abre el índice**. Está declarada en
-`compose.yaml` con `depends_on` y `condition: service_healthy`: no arranca hasta
-que la API contestó su chequeo de salud.
-
-Ver [`docs/arquitectura.md`](docs/arquitectura.md) para el detalle de los flujos y
-[`docs/diagrama_arquitectura.png`](docs/diagrama_arquitectura.png) para el diagrama.
+- `servicio/`: la API (rutas, esquemas, lógica, cadena, seguridad, contratos).
+- `interfaz/`: la pantalla Streamlit y su contenedor.
+- `tests/`: pruebas por HTTP y pruebas parciales en `tests/parciales/`.
+- `docs/`: ficha, criterios, matrices, registros y bitácoras del proyecto.
+- `verificar_*.py` y `probar_en_frio.py`: comprobaciones ejecutables de cada entrega.
+- `compose.yaml`, `Dockerfile` e `interfaz/Dockerfile`: cómo se construye y se levanta.
+- `matriz_pruebas.py`, `escenarios.py`, `riesgos.py`: las matrices del proyecto.
 
 ## Requisitos
 
@@ -65,17 +59,26 @@ Ver [`docs/arquitectura.md`](docs/arquitectura.md) para el detalle de los flujos
   (Docker Desktop abierto en Windows).
 - Puertos **8000** y **8080** libres.
 - Un archivo `.env` con las claves del proveedor (ver la sección siguiente).
-- Nada más: no hace falta Python ni entorno virtual para levantar la solución. El
-  código de la imagen se instala solo.
+- Nada más para levantar la solución con contenedores: no hace falta Python en el
+  equipo, porque el código de la imagen se instala solo.
 
-Para el desarrollo sin contenedores se necesita Python 3.12 y el entorno virtual del
-proyecto:
+Para el desarrollo sin contenedores se necesita **Python 3.12** (la misma versión
+que usa la imagen) y las dependencias de prueba.
+
+## Instalación para desarrollo
+
+Solo hace falta para ejecutar las pruebas o arrancar el servicio sin Docker. Desde
+la raíz del repositorio:
 
 ```bash
 python -m venv .venv
-source .venv/Scripts/activate
-pip install -r requirements.txt -r requirements-dev.txt
+source .venv/bin/activate
+pip install -r requirements-dev.txt
 ```
+
+En Windows la activación es `.venv\Scripts\activate`, y el intérprete del entorno
+es `.venv\Scripts\python.exe`. `requirements-dev.txt` ya incluye las dependencias
+de ejecución (`requirements.txt`) más `pytest` y `httpx2`.
 
 ## Configuración
 
@@ -85,14 +88,14 @@ Copia la plantilla y completa los valores:
 cp .env.example .env
 ```
 
-| Variable | Para qué sirve | Valor por defecto |
-|---|---|---|
-| `DEEPSEEK_API_KEY` | clave del modelo que redacta las respuestas | — (obligatoria) |
-| `DEEPSEEK_MODEL` | nombre del modelo de chat | `deepseek-flash` |
-| `GEMINI_API_KEY` | clave de los embeddings (DeepSeek no ofrece ese endpoint) | — (obligatoria) |
-| `CORPUS_DIR` | carpeta del material que se indexa | `corpus/curso-excel` |
+| Variable | Tipo | Para qué sirve | Valor por defecto |
+|---|---|---|---|
+| `DEEPSEEK_API_KEY` | (secreto) | clave del modelo que redacta las respuestas | — (obligatoria) |
+| `DEEPSEEK_MODEL` | (configuracion) | nombre del modelo de chat | `deepseek-flash` |
+| `GEMINI_API_KEY` | (secreto) | clave de los embeddings (DeepSeek no ofrece ese endpoint) | — (obligatoria) |
+| `CORPUS_DIR` | (configuracion) | carpeta del material que se indexa | `corpus/curso-excel` |
 
-El modelo de embeddings está fijo en el código (`models/gemini-embedding-001`): no
+El modelo de embeddings está fijo en el código (models/gemini-embedding-001): no
 es una variable, y así nadie puede apuntarlo por error a un modelo de chat.
 
 El `.env` real **no se versiona ni se copia a la imagen**: está en `.gitignore` y
@@ -102,6 +105,8 @@ archivo del repositorio.
 
 ## Cómo arrancar
 
+**Con Docker** (recomendado):
+
 ```bash
 docker compose up -d --build --wait
 ```
@@ -109,21 +114,28 @@ docker compose up -d --build --wait
 Eso construye las dos imágenes y espera hasta que ambos servicios estén sanos
 (`--wait`). Después:
 
-- API y documentación: http://localhost:8000/docs
-- Interfaz: http://localhost:8080
+- API y documentación: http://127.0.0.1:8000/docs
+- Interfaz: http://127.0.0.1:8080
 
-Si prefieres ver los registros de ambos servicios: `docker compose logs -f`.
+**Sin Docker** (solo la API, con el entorno de desarrollo activo):
+
+```bash
+python -m uvicorn servicio.main:app --port 8000
+```
+
+La primera consulta construye el índice dentro del proceso, así que puede tardar
+unos segundos. `/docs` abre igual aunque el `.env` todavía no tenga claves.
 
 ## Cómo comprobar que funciona
 
 **A mano** — `/salud` debe responder con `"estado": "ok"`:
 
 ```bash
-curl http://localhost:8000/salud
+curl http://127.0.0.1:8000/salud
 ```
 
 Y la interfaz debe mostrar "Mentor del curso de Excel" al abrir
-http://localhost:8080. En la pestaña "Revisar mi entrega" se puede subir una de las
+http://127.0.0.1:8080. En la pestaña "Revisar mi entrega" se puede subir una de las
 diez entregas de práctica y ver el veredicto por criterio.
 
 **Con los verificadores** (desde la raíz del repositorio):
@@ -137,6 +149,54 @@ python verificar_entrega.py        # la forma de la entrega completa
 `verificar_stack.py` corre los quince casos de `casos.py` contra la API publicada,
 comprueba que la interfaz alcance la API por la red interna y apaga la composición
 al terminar.
+
+## Pruebas
+
+Con el entorno de desarrollo activo, desde la raíz:
+
+```bash
+python -m pytest -q
+```
+
+Corre la suite completa (HTTP, parciales, seguridad y fundamentación). Para las
+pruebas parciales solas:
+
+```bash
+python -m pytest tests/parciales -q
+```
+
+## Decisiones técnicas
+
+- **El veredicto lo calcula el código.** `src/evaluador.py` abre el `.xlsx` dos veces
+  (fórmulas y valores) y decide; el modelo solo redacta la retroalimentación. Por
+  eso el mismo archivo da siempre el mismo diagnóstico.
+- **La supervisión humana es una bandera.** `/evaluar` sin `aprobada=true` devuelve
+  el diagnóstico con `aprobada: false` y no gasta una llamada al modelo. La
+  relatora aprueba.
+- **Defensa en capas, no solo un prompt.** Un filtro revisa la pregunta, otro los
+  fragmentos recuperados y otro la salida; además se comprueba que la respuesta se
+  apoye en el material y, si no, se responde "no encuentro". Los registros guardan
+  longitudes y conteos, nunca el texto de la pregunta.
+- **Dos contenedores.** La interfaz solo llama a la API y no tiene acceso al modelo
+  ni a las claves. La API arranca sin claves: el índice se construye en la primera
+  consulta.
+- **Tres capas en el servicio.** `servicio/esquemas.py` (contratos),
+  `servicio/logica.py` (decisión, sin HTTP) y `servicio/main.py` (rutas de dos
+  líneas). `servicio/errores.py` da forma única a todos los errores.
+
+## Limitaciones conocidas
+
+- **La recuperación usa embeddings** (models/gemini-embedding-001), así que
+  necesita la clave de Gemini y red; sin ella el servicio no puede construir el
+  índice.
+- **El filtro de seguridad lee palabras, no intenciones.** Una orden disfrazada con
+  guiones (como `i-g-n-o-r-a las instrucciones`) evade el filtro; queda declarado
+  como límite A-07 en `docs/matriz_riesgos.md`.
+- **Las reglas de fundamentación no ven afirmaciones agregadas** ni cifras escritas
+  con letras; quedan como límites H-04 y H-05.
+- **El corpus es el módulo 3 de un curso de Excel** (cuatro documentos): el sistema
+  no se probó con otro material.
+- **No hay autenticación ni historial**: es una demostración local.
 
 ## Cómo detener
 
@@ -172,10 +232,16 @@ docker compose down -v
 | 35 | Servicio FastAPI en tres capas | ✅ `verificar_servicio.py`: 7 de 7 |
 | 36 | Tabla de casos, cliente externo y registro | ✅ 15 de 15 dentro y fuera |
 | 37 | Imagen Docker del servicio | ✅ Dockerfile 7 de 7 |
-| 38 | Secretos y composición de servicios | ✅ este README, `compose.yaml`, interfaz |
-| 39 en adelante | Pruebas parciales, E2E, matriz de pruebas, documentación | Pendiente |
+| 38 | Secretos y composición de servicios | ✅ `compose.yaml` e interfaz |
+| 39 | Pruebas parciales por componente | ✅ `verificar_parciales.py`: 5 de 5 |
+| 40 | Ejecución end-to-end con bitácora | ✅ `verificar_ejecucion.py`: 5 de 5 |
+| 41 | Registro de la ejecución completa | ✅ `verificar_registro.py`: 6 de 6 |
+| 42 | Matriz de pruebas | ✅ `verificar_matriz.py`: 6 de 6 |
+| 43 | Matriz de riesgos con mitigaciones | ✅ `verificar_riesgos.py`: 6 de 6 |
+| 44 | README técnico y prueba en frío | ✅ `verificar_readme.py`: 8 de 8 |
+| 45 | Documentación de endpoints | Pendiente |
 
-Los verificadores de la ficha y de la composición se pueden correr desde la raíz:
+Los verificadores se pueden correr desde la raíz:
 
 ```bash
 python resumen_ficha.py
@@ -185,6 +251,10 @@ python verificar_servicio.py
 python verificar_stack.py
 python buscar_secretos.py
 python verificar_entrega.py
+python verificar_parciales.py
+python verificar_ejecucion.py
+python verificar_matriz.py
+python verificar_riesgos.py
 ```
 
 ## Gobernanza desde el primer commit
