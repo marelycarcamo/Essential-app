@@ -24,10 +24,11 @@ sin tocar el índice ni la red.
 from __future__ import annotations
 
 import os
+import re
 import threading
 from pathlib import Path
 
-from servicio.logica import VERSION, ServicioMentor
+from servicio.logica import VERSION, ErrorEntrada, ErrorNoEncontrado, ServicioMentor
 
 _servicio: ServicioMentor | None = None
 _cerrojo = threading.Lock()
@@ -165,3 +166,32 @@ def estado() -> dict:
         ),
         "entregas_demo": contar_entregas_demo(),
     }
+
+
+# Forma que tienen los documentos del material: `01_tema.md`. Se exige porque
+# distingue "me equivoqué de nombre" (422) de "ese documento no existe" (404):
+# sin el patrón, cualquier cadena rara terminaría en 404 y el cliente no sabría
+# que el problema era de formato.
+PATRON_MATERIAL = re.compile(r"^\d{2}_[a-z_]+\.md$")
+
+
+def material(nombre: str) -> dict:
+    """Devuelve los datos de un documento del material del curso.
+
+    Raises:
+        ErrorEntrada: si el nombre no tiene el formato del material.
+        ErrorNoEncontrado: si el documento no existe en el corpus.
+    """
+
+    if not PATRON_MATERIAL.match(nombre):
+        raise ErrorEntrada("El documento debe llamarse como 01_tema.md")
+
+    ruta = directorio_corpus() / nombre
+    if not ruta.is_file():
+        raise ErrorNoEncontrado(
+            f"No existe el documento {nombre!r} en el material del curso"
+        )
+
+    texto = ruta.read_text(encoding="utf-8")
+    parrafos = [bloque for bloque in texto.split("\n\n") if bloque.strip()]
+    return {"nombre": nombre, "caracteres": len(texto), "parrafos": len(parrafos)}

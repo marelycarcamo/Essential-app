@@ -104,8 +104,23 @@ class RespuestaSalud(BaseModel):
 
 
 class ErrorAPI(BaseModel):
-    """Formato único de error, para que el cliente no tenga que adivinar la forma."""
+    """Formato único de error, para que el cliente no tenga que adivinar la forma.
 
-    error: str
-    detalle: str
-    trace_id: str | None = None
+    Es el mismo sobre para todos los estados: 404, 405, 422, 500 y 503 traen
+    `codigo` y `mensaje`. Un cliente que a veces recibe una cadena y a veces un
+    objeto obliga a adivinar, y adivinar en el cliente es la primera forma de
+    perder el error.
+    """
+
+    codigo: str = Field(
+        description="Código del error: 'no_encontrado', 'formato_invalido', 'entrada_invalida', 'metodo_no_permitido', 'error_interno'."
+    )
+    mensaje: str = Field(description="Mensaje legible para quien consumió la API.")
+
+
+class Material(BaseModel):
+    """Documento del material del curso."""
+
+    nombre: str = Field(description="Nombre del archivo del material, con su extensión.")
+    caracteres: int = Field(description="Cuántos caracteres tiene el documento.")
+    parrafos: int = Field(description="Cuántos párrafos tiene el documento.")

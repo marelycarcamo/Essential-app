@@ -6,45 +6,53 @@ La regla del bloque
 validados, llama a una función y devuelve el modelo. Si un endpoint empieza a
 crecer, lo que lo hace crecer pertenece a `servicio/logica.py`.
 
-Por qué importa la regla y no es solo estética: con la lógica dentro del endpoint,
-probarla obliga a levantar el servidor y cada ruta nueva repite el cálculo. Con la
-lógica aparte, `tests/test_api.py` prueba el transporte (códigos, formato de error,
-validación) y `tests/test_servicio.py` prueba el comportamiento (citas, filtro,
-veredicto), cada uno por su lado.
-
 Sin claves para arrancar
 ------------------------
-La aplicación **no construye el índice al importarse ni al arrancar**. Eso es lo
-que permite abrir `/docs` en una máquina recién clonada, sin claves del proveedor.
-La construcción ocurre en la primera consulta (ver `servicio/construccion.py`).
+La aplicación **no construye el índice al importarse ni al arrancar**. Eso permite
+abrir `/docs` en una máquina recién clonada, sin claves del proveedor. La
+construcción ocurre en la primera consulta (ver `servicio/construccion.py`).
 
-Formato único de error
-----------------------
-Todas las fallas salen con la misma forma: `{"error", "detalle", "trace_id"}`,
-incluidos los errores de validación que FastAPI devolvería con otro formato por
-defecto. Un cliente que a veces recibe una cadena y a veces un objeto obliga a
-adivinar, y adivinar en el cliente es el primer paso para perder el error.
+Errores
+-------
+Todos los manejadores viven en `servicio/errores.py` y se registran de una vez.
+Los estados posibles de cada ruta se declaran en `responses=`, así que aparecen en
+la documentación: quien consume la API ve qué esperar antes de equivocarse.
 """
 
 from __future__ import annotations
 
 import logging
 
-from fastapi import FastAPI, File, Request, UploadFile
-from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, File, UploadFile
 
-from servicio import construccion, logica
+from servicio import construccion, errores, logica
 from servicio.esquemas import (
     ErrorAPI,
+    Material,
     PeticionDuda,
     RespuestaDuda,
     RespuestaEvaluacion,
     RespuestaSalud,
 )
-from servicio.logica import VERSION, ErrorEntrada, ErrorMentor, ErrorProveedor
+from servicio.logica import VERSION
 
 logger = logging.getLogger(__name__)
+
+# Errores que el servicio puede devolver en las rutas que reciben datos.
+RESPUESTAS_CON_ENTRADA = {
+    422: {"model": ErrorAPI, "description": "La entrada no valida"},
+    500: {"model": ErrorAPI, "description": "Error interno del servicio"},
+}
+
+RESPUESTAS_COM_PROVEEDOR = {
+    **RESPUESTAS_CON_ENTRADA,
+    503: {"model": ErrorAPI, "description": "El proveedor del modelo no responde"},
+}
+
+RESPUESTAS_DE_RECURSO = {
+    404: {"model": ErrorAPI, "description": "El recurso no existe"},
+    422: {"model": ErrorAPI, "description": "El identificador no tiene el formato esperado"},
+}
 
 
 def crear_app(servicio: logica.ServicioMentor | None = None) -> FastAPI:
@@ -61,40 +69,7 @@ def crear_app(servicio: logica.ServicioMentor | None = None) -> FastAPI:
         ),
     )
 
-    # -- manejadores de error ------------------------------------------------
-
-    @app.exception_handler(RequestValidationError)
-    async def _formato_invalido(request: Request, exc: RequestValidationError):
-        primero = exc.errors()[0] if exc.errors() else {}
-        campo = ".".join(str(parte) for parte in primero.get("loc", ()) if parte != "body")
-        return JSONResponse(
-            status_code=422,
-            content=ErrorAPI(
-                error="formato_invalido",
-                detalle=f"{campo}: {primero.get('msg', 'valor inválido')}".lstrip(": "),
-            ).model_dump(),
-        )
-
-    @app.exception_handler(ErrorEntrada)
-    async def _entrada_invalida(request: Request, exc: ErrorEntrada):
-        return JSONResponse(
-            status_code=422,
-            content=ErrorAPI(error="entrada_invalida", detalle=str(exc)).model_dump(),
-        )
-
-    @app.exception_handler(ErrorProveedor)
-    async def _proveedor_caido(request: Request, exc: ErrorProveedor):
-        return JSONResponse(
-            status_code=503,
-            content=ErrorAPI(error="proveedor_no_disponible", detalle=str(exc)).model_dump(),
-        )
-
-    @app.exception_handler(ErrorMentor)
-    async def _error_mentor(request: Request, exc: ErrorMentor):
-        return JSONResponse(
-            status_code=500,
-            content=ErrorAPI(error="error_servicio", detalle=str(exc)).model_dump(),
-        )
+    errores.registrar(app)
 
     # -- rutas ---------------------------------------------------------------
 
@@ -114,6 +89,7 @@ def crear_app(servicio: logica.ServicioMentor | None = None) -> FastAPI:
         response_model=RespuestaDuda,
         tags=["mentor"],
         summary="Responder una duda con el material del curso",
+        responses=RESPUESTAS_COM_PROVEEDOR,
     )
     def consulta(peticion: PeticionDuda) -> RespuestaDuda:
         """Devuelve la respuesta del mentor con las citas que la respaldan."""
@@ -125,6 +101,7 @@ def crear_app(servicio: logica.ServicioMentor | None = None) -> FastAPI:
         response_model=RespuestaEvaluacion,
         tags=["mentor"],
         summary="Corregir una entrega con la rúbrica",
+        responses=RESPUESTAS_COM_PROVEEDOR,
     )
     def evaluar(
         archivo: UploadFile = File(..., description="Entrega del ejercicio en formato .xlsx"),
@@ -141,6 +118,18 @@ def crear_app(servicio: logica.ServicioMentor | None = None) -> FastAPI:
         return RespuestaEvaluacion(
             **construccion.evaluar_entrega_subida(archivo.filename, contenido, aprobada=aprobada)
         )
+
+    @app.get(
+        "/material/{nombre}",
+        response_model=Material,
+        tags=["material"],
+        summary="Consultar un documento del material del curso",
+        responses=RESPUESTAS_DE_RECURSO,
+    )
+    def material(nombre: str) -> Material:
+        """Devuelve los datos de un documento del material del curso."""
+
+        return Material(**construccion.material(nombre))
 
     return app
 

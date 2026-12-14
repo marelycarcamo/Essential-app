@@ -86,6 +86,10 @@ class ErrorEntrada(ErrorMentor, ValueError):
     """La petición es válida como formato pero no como contenido."""
 
 
+class ErrorNoEncontrado(ErrorMentor, LookupError):
+    """El recurso pedido tiene formato correcto pero no existe."""
+
+
 class ErrorProveedor(ErrorMentor):
     """El proveedor del modelo no respondió o respondió mal."""
 
