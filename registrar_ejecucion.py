@@ -71,9 +71,15 @@ def commit_del_codigo():
 def imagenes():
     _, texto = comando("docker", "compose", "ps", "--format", "json")
     filas = [json.loads(ln) for ln in texto.splitlines() if ln.strip().startswith("{")]
-    return ", ".join(
-        f"{f.get('Image', '?')} ({f.get('Health') or f.get('State', '?')})" for f in filas
-    )
+    partes = []
+    for f in filas:
+        nombre = f.get("Image", "?")
+        if nombre.startswith("sha256:"):
+            # compose a veces devuelve el id en vez del tag; el nombre del
+            # servicio es más legible para quien lee el registro.
+            nombre = f.get("Service", "?")
+        partes.append(f"{nombre} ({f.get('Health') or f.get('State', '?')})")
+    return ", ".join(partes)
 
 
 def pruebas():
