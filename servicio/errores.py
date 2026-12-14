@@ -52,9 +52,19 @@ def error_interno(error: Exception) -> str:
 
     El detalle no viaja al cliente: queda en el registro del servidor, que es
     donde se investiga un 500.
+
+    Un ``ContratoIncumplido`` es la excepción a la regla de "solo el tipo": su
+    mensaje describe la **forma** (qué campo falta, qué campo sobra) y nunca el
+    valor recibido, así que se puede escribir completo en el registro. Es
+    justamente el caso donde el tipo no dice nada y el mensaje lo dice todo.
     """
 
-    logger.exception("error interno no controlado: %s", type(error).__name__)
+    from servicio.contratos import ContratoIncumplido
+
+    if isinstance(error, ContratoIncumplido):
+        logger.error("contrato incumplido: %s", error)
+    else:
+        logger.exception("error interno no controlado: %s", type(error).__name__)
     return "Ocurrió un error interno. El detalle quedó en los registros del servidor."
 
 
